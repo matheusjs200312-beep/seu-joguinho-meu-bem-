@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Gatinha Adventure 🐾</title>
+<style>
+    :root { --pink: #ff69b4; --soft-pink: #ffd6e8; --bg: #fdf2f8; }
+    body { margin: 0; min-height: 100vh; background: var(--bg); display: flex; justify-content: center; align-items: center; font-family: 'Segoe UI', Tahoma, sans-serif; overflow: hidden; }
+    .main-wrapper { display: flex; align-items: flex-start; gap: 30px; max-width: 1100px; padding: 20px; }
+    .message-side { flex: 1; background: white; padding: 25px; border-radius: 25px; border: 3px solid var(--soft-pink); box-shadow: 0 10px 20px rgba(0,0,0,0.05); color: #555; line-height: 1.6; min-width: 320px; }
+    .message-side h3 { color: var(--pink); margin-top: 0; }
+    .instruction-list { font-size: 14px; text-align: left; padding-left: 20px; }
+    .container { flex: 2; background: white; padding: 20px; border-radius: 30px; box-shadow: 0 15px 35px rgba(255, 105, 180, 0.2); text-align: center; border: 4px solid var(--soft-pink); }
+    h1 { color: var(--pink); margin: 0; font-size: 26px; }
+    .subtitle { color: #888; font-style: italic; margin-bottom: 15px; font-size: 14px; }
+    #menu { margin-bottom: 15px; display: flex; gap: 5px; justify-content: center; flex-wrap: wrap; }
+    .map-btn { padding: 6px 12px; border-radius: 12px; border: 2px solid var(--soft-pink); cursor: pointer; background: white; font-weight: bold; color: #555; font-size: 12px; transition: 0.2s; }
+    .map-btn.active { background: var(--pink); color: white; border-color: var(--pink); }
+    canvas { background: #fffafc; border: 5px solid #f0f0f0; border-radius: 20px; display: block; margin: 0 auto; }
+    .stats { font-size: 15px; color: #444; margin: 10px 0; display: flex; justify-content: space-around; font-weight: bold; background: #fff5f9; padding: 8px; border-radius: 12px; }
+    button#startBtn { margin-top: 10px; padding: 12px 35px; font-size: 18px; background: var(--pink); color: white; border: none; border-radius: 15px; cursor: pointer; font-weight: bold; box-shadow: 0 5px 15px rgba(255, 105, 180, 0.3); }
+</style>
+</head>
+<body>
+
+<div class="main-wrapper">
+    <div class="message-side">
+        <h3>Oie gatinha! 🐱</h3>
+        <p>Fiz este jogo pra você! É bem simples mas não é tão fácil quanto parece hein! ksksk</p>
+        <p><strong>Ele funciona assim:</strong></p>
+        <ul class="instruction-list">
+            <li><strong>Movimento:</strong> Use as setas do teclado ou as teclas WASD.</li>
+            <li><strong>Jardim:</strong> Pegue o máximo de ratos que puder e fuja dos doguinhos.</li>
+            <li><strong>Cozinha:</strong> Cuidado! O chão de gelo faz você escorregar.</li>
+            <li><strong>Noite:</strong> Sua visão é limitada!</li>
+            <li><strong>Estrada:</strong> Desvie dos carros que aparecem cada vez mais rápido! (O escudo não funciona aqui!)</li>
+            <li><strong>Labirinto:</strong> Encontre a saída (quadrado rosa) antes que os 2 minutos acabem.</li>
+            <li><strong>Coração 💖:</strong> A cada 50 pontos aparece um escudo! No Jardim, Gelo e Noite ele permite derrotar 5 cachorros.</li>
+        </ul>
+    </div>
+
+    <div class="container">
+        <h1>🐾 Gatinha Adventure</h1>
+        <div class="subtitle">Se divirta meu anjo ❤️</div>
+        
+        <div id="menu">
+            <button class="map-btn active" onclick="setMap(1, this)">🏡 Jardim</button>
+            <button class="map-btn" onclick="setMap(2, this)">🧊 Cozinha</button>
+            <button class="map-btn" onclick="setMap(3, this)">🌙 Noite</button>
+            <button class="map-btn" onclick="setMap(4, this)">🛣️ Estrada</button>
+            <button class="map-btn" onclick="setMap(5, this)">🧱 Labirinto</button>
+        </div>
+
+        <div class="stats">
+            <span id="scoreVal">PONTOS: 0</span>
+            <span id="shieldVal">🛡️ OFF</span>
+            <span id="highScoreVal">🏆 RECORDE: 0</span>
+        </div>
+
+        <canvas id="game" width="500" height="380"></canvas>
+        <button id="startBtn" onclick="startGame()">JOGAR!</button>
+    </div>
+</div>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+let gameRunning = false, currentMap = 1, score = 0, requestId, musicInterval, timerInterval, timeLeft = 120;
+let cat = { x: 250, y: 190, vx: 0, vy: 0, shield: 0 };
+let mouse = { x: 0, y: 0, vx: 2, vy: 2 }, dogs = [], vehicles = [], maze = [], shieldItem = null;
+let keys = {};
+
+window.addEventListener("keydown", (e) => keys[e.key.toLowerCase()] = true);
+window.addEventListener("keyup", (e) => keys[e.key.toLowerCase()] = false);
+
+function playNote(freq, dur, type = "sine", vol = 0.05) {
+    try {
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain();
+        osc.type = type; osc.frequency.value = freq;
+        gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + dur);
+    } catch(e) {}
+}
+
+function startMusic() {
+    if (musicInterval) clearInterval(musicInterval);
+    const melodies = { 1: [261, 329, 392], 2: [440, 523, 659], 3: [196, 233, 261], 4: [130, 164, 196], 5: [220, 246, 261] };
+    const melody = melodies[currentMap];
+    let i = 0;
+    musicInterval = setInterval(() => {
+        if (gameRunning) {
+            playNote(melody[i % melody.length], 0.3, currentMap === 4 ? "square" : "sine", 0.02);
+            i++;
+        }
+    }, currentMap === 4 ? 250 : 500);
+}
+
+function generateMaze() {
+    maze = Array(19).fill().map(() => Array(25).fill(1));
+    let stack = [{r: 1, c: 1}]; maze[1][1] = 0;
+    while(stack.length) {
+        let curr = stack[stack.length-1];
+        let n = [];
+        [[0,2],[0,-2],[2,0],[-2,0]].forEach(([dr, dc]) => {
+            let nr = curr.r + dr, nc = curr.c + dc;
+            if(nr>0 && nr<18 && nc>0 && nc<24 && maze[nr][nc] === 1) n.push({r:nr, c:nc, dr, dc});
+        });
+        if(n.length) {
+            let next = n[Math.floor(Math.random()*n.length)];
+            maze[next.r][next.c] = 0; maze[curr.r + next.dr/2][curr.c + next.dc/2] = 0;
+            stack.push(next);
+        } else stack.pop();
+    }
+}
+
+function setMap(m, btn) {
+    if (gameRunning) return;
+    currentMap = m;
+    document.querySelectorAll('.map-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    updateRecord();
+}
+
+function updateRecord() {
+    const hs = localStorage.getItem('hs_cat_' + currentMap) || 0;
+    document.getElementById("highScoreVal").innerText = `🏆 RECORDE: ${hs}`;
+}
+
+function startGame() {
+    if (requestId) cancelAnimationFrame(requestId);
+    if (timerInterval) clearInterval(timerInterval);
+    if (musicInterval) clearInterval(musicInterval);
+    
+    gameRunning = true; score = 0; dogs = []; vehicles = []; timeLeft = 120; shieldItem = null;
+    keys = {}; cat.vx = 0; cat.vy = 0; cat.shield = 0;
+
+    if (currentMap === 4) { cat.x = 250; cat.y = 320; }
+    else if (currentMap === 5) { 
+        generateMaze(); cat.x = 30; cat.y = 30; 
+        timerInterval = setInterval(() => { if(gameRunning) { timeLeft--; if(timeLeft<=0) endGame("Tempo Esgotado!"); updateUI(); } }, 1000);
+    } 
+    else { cat.x = 250; cat.y = 190; spawnMouse(); }
+
+    updateUI(); startMusic(); loop();
+}
+
+function updateUI() {
+    document.getElementById("scoreVal").innerText = currentMap === 5 ? "ACHE A SAÍDA!" : `PONTOS: ${score}`;
+    document.getElementById("shieldVal").innerText = cat.shield > 0 ? `🛡️ ATIVO (${cat.shield})` : "🛡️ OFF";
+}
+
+function loop() {
+    if (!gameRunning) return;
+    update(); draw();
+    requestId = requestAnimationFrame(loop);
+}
+
+function update() {
+    let nx = cat.x, ny = cat.y;
+    
+    // Movimento
+    if (currentMap === 2) { 
+        if (keys['w'] || keys['arrowup']) cat.vy -= 0.4; if (keys['s'] || keys['arrowdown']) cat.vy += 0.4;
+        if (keys['a'] || keys['arrowleft']) cat.vx -= 0.4; if (keys['d'] || keys['arrowright']) cat.vx += 0.4;
+        cat.vx *= 0.96; cat.vy *= 0.96; nx += cat.vx; ny += cat.vy;
+    } else {
+        let s = currentMap === 5 ? 3 : 5;
+        let dx = 0, dy = 0;
+        if (keys['w'] || keys['arrowup']) dy = -s; if (keys['s'] || keys['arrowdown']) dy = s;
+        if (keys['a'] || keys['arrowleft']) dx = -s; if (keys['d'] || keys['arrowright']) dx = s;
+        nx += dx; ny += dy;
+    }
+
+    // Shield spawn
+    if (score > 0 && score % 50 === 0 && !shieldItem && cat.shield === 0) {
+        shieldItem = { x: Math.random()*400+50, y: Math.random()*300+40 };
+    }
+    if (shieldItem && Math.hypot(cat.x-shieldItem.x, cat.y-shieldItem.y) < 25) {
+        cat.shield = 5; shieldItem = null; playNote(1200, 0.2); updateUI();
+    }
+
+    if (currentMap === 5) {
+        let r = Math.floor(ny / 20), c = Math.floor(nx / 20);
+        if (maze[r] && maze[r][c] === 0) { cat.x = nx; cat.y = ny; }
+        if (r === 17 && c === 23) { score = timeLeft; endGame("🎉 Você Escapou!"); }
+    } else {
+        cat.x = nx; cat.y = ny;
+        if (cat.x < 10 || cat.x > 490 || cat.y < 10 || cat.y > 370) return endGame();
+
+        if (currentMap === 4) {
+            if (Math.random() < 0.04 + score/2000) {
+                const em = ["🚗", "🚚", "🚛", "🚕", "🚌", "🏎️"];
+                vehicles.push({ x: Math.random()*440, y: -50, speed: 4+score/40, emoji: em[Math.floor(Math.random()*em.length)] });
+            }
+            vehicles.forEach((v, i) => { 
+                v.y += v.speed; 
+                if(v.y > 400) { vehicles.splice(i,1); score++; updateUI(); }
+                if(Math.hypot(cat.x-v.x, cat.y-v.y) < 30) endGame();
+            });
+        } else {
+            mouse.x += mouse.vx; mouse.y += mouse.vy;
+            if(mouse.x<10 || mouse.x>490) mouse.vx *= -1; if(mouse.y<10 || mouse.y>370) mouse.vy *= -1;
+            if(Math.hypot(cat.x-mouse.x, cat.y-mouse.y) < 25) { score++; spawnMouse(); updateUI(); playNote(880, 0.1); if(score%5===0) dogs.push({x:0, y:0, speed: 2}); }
+            
+            dogs.forEach((d, idx) => {
+                let a = Math.atan2(cat.y-d.y, cat.x-d.x);
+                d.x += Math.cos(a)*d.speed; d.y += Math.sin(a)*d.speed;
+                
+                // --- CORREÇÃO: Lógica de separação para os cachorros não se sobreporem ---
+                dogs.forEach((d2, idx2) => {
+                    if(idx !== idx2) {
+                        let dist = Math.hypot(d.x - d2.x, d.y - d2.y);
+                        if(dist < 25) {
+                            d.x -= Math.cos(Math.atan2(d2.y-d.y, d2.x-d.x)) * 1.5;
+                            d.y -= Math.sin(Math.atan2(d2.y-d.y, d2.x-d.x)) * 1.5;
+                        }
+                    }
+                });
+
+                if(Math.hypot(cat.x-d.x, cat.y-d.y)<22) {
+                    if(cat.shield > 0) { cat.shield--; dogs.splice(idx,1); playNote(400,0.1); updateUI(); }
+                    else endGame();
+                }
+            });
+        }
+    }
+}
+
+function draw() {
+    ctx.clearRect(0, 0, 500, 380);
+    if (currentMap === 5) {
+        ctx.fillStyle = "#555";
+        for(let r=0; r<19; r++) for(let c=0; c<25; c++) if(maze[r][c]===1) ctx.fillRect(c*20, r*20, 20, 20);
+        ctx.fillStyle = "#ff00ff"; ctx.fillRect(23*20, 17*20, 20, 20);
+        ctx.font = "16px Arial"; ctx.fillText("🐱", cat.x-8, cat.y+6);
+    } else {
+        let bg = {1:"#fffafc", 2:"#e0f7ff", 3:"#0a0a2a", 4:"#333"};
+        ctx.fillStyle = bg[currentMap]; ctx.fillRect(0,0,500,380);
+        if(cat.shield > 0) { ctx.beginPath(); ctx.strokeStyle = "rgba(255,105,180,0.6)"; ctx.lineWidth=4; ctx.arc(cat.x+12, cat.y-8, 22, 0, 7); ctx.stroke(); }
+        ctx.font = "24px Arial";
+        if(shieldItem) ctx.fillText("💖", shieldItem.x, shieldItem.y);
+        if(currentMap < 4) { ctx.fillText("🐭", mouse.x, mouse.y); dogs.forEach(d=>ctx.fillText("🐶", d.x, d.y)); }
+        if(currentMap === 4) { ctx.font="40px Arial"; vehicles.forEach(v=>ctx.fillText(v.emoji, v.x, v.y)); ctx.fillText("🏎️", cat.x, cat.y); }
+        else ctx.fillText("🐱", cat.x, cat.y);
+        if(currentMap === 3) { ctx.save(); ctx.fillStyle="black"; ctx.beginPath(); ctx.rect(0,0,500,380); ctx.arc(cat.x+10, cat.y-10, 55, 0, Math.PI*2, true); ctx.fill(); ctx.restore(); }
+    }
+}
+
+function spawnMouse() { mouse.x = Math.random()*400+50; mouse.y = Math.random()*300+40; }
+function endGame(m = "Fim de Jogo!") {
+    gameRunning = false; clearInterval(timerInterval); clearInterval(musicInterval);
+    const key = 'hs_cat_'+currentMap; const hs = parseInt(localStorage.getItem(key))||0;
+    if(score > hs) localStorage.setItem(key, score);
+    alert(m + " Pontos: " + score); updateRecord();
+}
+updateRecord();
+</script>
+</body>
+</html>
